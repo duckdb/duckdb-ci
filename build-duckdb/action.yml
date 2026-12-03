@@ -98,7 +98,10 @@ runs:
           ${{ steps.configure.outputs.cache_key_prefix }}
 
     - name: Setup vcpkg
+      id: setup-vcpkg
       if: ${{ steps.configure.outputs.vcpkg_commit != '' }}
+      # Bootstrapping vcpkg downloads its executable from GitHub, which can fail for a moment (curl error 618).
+      continue-on-error: true
       uses: lukka/run-vcpkg@v11
       env:
         FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -110,6 +113,21 @@ runs:
         # TODO: caching logic is broken in run-vcpkg.
         # See: https://github.com/lukka/run-vcpkg/issues/243
         # doNotCache: ${{ (runner.arch == 'ARM' || runner.arch == 'ARM64') && 'false' || '' }}
+
+    - name: Wait before retrying vcpkg setup
+      if: ${{ steps.configure.outputs.vcpkg_commit != '' && steps.setup-vcpkg.outcome == 'failure' }}
+      shell: bash
+      run: sleep 30
+
+    - name: Setup vcpkg again
+      if: ${{ steps.configure.outputs.vcpkg_commit != '' && steps.setup-vcpkg.outcome == 'failure' }}
+      uses: lukka/run-vcpkg@v11
+      env:
+        FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      with:
+        vcpkgDirectory: ${{ steps.configure.outputs.vcpkg_root }}
+        vcpkgGitCommitId: ${{ steps.configure.outputs.vcpkg_commit }}
+        doNotUpdateVcpkg: ${{ steps.configure.outputs.do_not_update_vcpkg }}
 
     - name: Reset env
       if: ${{ steps.configure.outputs.vcpkg_commit != '' }}
